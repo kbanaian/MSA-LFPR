@@ -41,3 +41,15 @@ ok(all(p0$edu[p0$age %in% c("16-19", "20-24")] == "u25") && all(p0$edu[!p0$age %
 d3 <- fake(500, 0.03, 0.7, 0.7); d3$SCHL <- as.character(sample(c(8, 9, 11, 13, 16), 500, TRUE)); p3 <- pums_prepare(d3)
 ok(all(table(p3$edu[p3$edu != "u25"]) > 0) && setequal(unique(p3$edu[p3$edu != "u25"]), c("lths", "hs", "somecol", "ba")), "old 1-16 SCHL coding maps to all four levels")
 cat("PUMS tests passed\n")
+# within-cell contributions partition the within term
+for (m in c("lf", "emp")) {
+  w <- pums_within_contrib(p0, p1, m)
+  st <- shift_terms(cell_totals(p0, PUMS_DETAIL_DIMS), cell_totals(p1, PUMS_DETAIL_DIMS), 1, m)
+  ok(abs(sum(w$est) - st[["beh"]]) < 1e-9, paste(m, ": group contributions add to the sex x age x education within term"))
+}
+ps <- pums_prime_sex_edu(p0)
+ok(nrow(ps) == 8 && all(abs(tapply(ps$share, ps$sex, sum) - 100) < 1e-9), "prime-age education shares sum to 100 within each sex")
+dt <- pums_detail_terms(p0, p1, "lf"); e <- stats::setNames(dt$est, dt$term)
+ok(abs(e[["age_sex"]] + e[["enr_edu"]] + e[["within"]] - e[["change"]]) < 1e-9, "detail terms add to the change")
+ok(abs(e[["within"]] - sum(pums_within_contrib(p0, p1, "lf")$est)) < 1e-9, "detail within equals the sum of group contributions")
+cat("PUMS detail tests passed\n")

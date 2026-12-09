@@ -185,13 +185,85 @@ run_pums <- function(offline = FALSE) {
   }
   if (!length(P)) return(NULL)
   ys <- names(P)
-  wins <- lapply(ys, function(y) c(PUMS_WINDOWS[[y]], pums_groups(P[[y]])))
+  wins <- lapply(ys, function(y) c(PUMS_WINDOWS[[y]], pums_groups(P[[y]]), list(prime = pums_prime_sex_edu(P[[y]]))))
   names(wins) <- ys
   pairs <- if (length(ys) > 1) c(lapply(seq_len(length(ys) - 1), function(i) ys[i:(i + 1)]),
                                  if (length(ys) > 2) list(ys[c(1, length(ys))])) else list()
   dec <- lapply(pairs, function(pr) list(from = pr[1], to = pr[2],
     lfpr = pums_decompose(P[[pr[1]]], P[[pr[2]]], "lf"),
-    epop = pums_decompose(P[[pr[1]]], P[[pr[2]]], "emp")))
+    epop = pums_decompose(P[[pr[1]]], P[[pr[2]]], "emp"),
+    detail_lfpr = pums_detail_terms(P[[pr[1]]], P[[pr[2]]], "lf"),
+    detail_epop = pums_detail_terms(P[[pr[1]]], P[[pr[2]]], "emp"),
+    within_lfpr = pums_within_contrib(P[[pr[1]]], P[[pr[2]]], "lf"),
+    within_epop = pums_within_contrib(P[[pr[1]]], P[[pr[2]]], "emp"),
+    prime_change = pums_prime_change(wins[[pr[1]]]$prime, wins[[pr[2]]]$prime)))
   list(windows = wins, decomp = dec, east_africa_codes = PUMS_EAST_AFRICA,
        noninstitutional = PUMS_EXCLUDE_INSTITUTIONAL)
+}
+
+# ---- prime-age detail: sex x education rates, and where "within" comes from --
+
+PRIME <- c("25-34", "35-44", "45-54")
+EDUS <- c("lths", "hs", "somecol", "ba")
+
+pums_prime_sex_edu <- function(p) {
+  out <- list()
+  for (s in SEXES) for (e in EDUS) {
+    i <- p$age %in% PRIME & p$sex == s & p$edu == e
+    lf <- rate_est(p, i, "lf"); ep <- rate_est(p, i, "emp")
+    sh <- share_est(p, p$age %in% PRIME & p$sex == s, p$edu == e)
+    out[[length(out) + 1]] <- data.frame(sex = s, edu = e, n = sum(i),
+      lfpr = lf[1], lfpr_se = sdr_se(lf[1], lf[-1]), epop = ep[1], epop_se = sdr_se(ep[1], ep[-1]),
+      share = sh[1], share_se = sdr_se(sh[1], sh[-1]))
+  }
+  do.call(rbind, out)
+}
+
+# Change in each prime-age sex x education rate between two windows (independent samples).
+pums_prime_change <- function(t0, t1) {
+  m <- merge(t0, t1, by = c("sex", "edu"), suffixes = c("0", "1"))
+  data.frame(sex = m$sex, edu = m$edu,
+             lfpr = m$lfpr1 - m$lfpr0, lfpr_se = sqrt(m$lfpr_se0^2 + m$lfpr_se1^2),
+             epop = m$epop1 - m$epop0, epop_se = sqrt(m$epop_se0^2 + m$epop_se1^2))
+}
+
+# Where the behavior gain comes from. Uses sex x age x enrollment x education
+# cells (enrollment varies only at 16-24, education only at 25+), no nativity:
+# finer cells (adding nativity) include groups with a handful of cases whose
+# rates jump by 50+ points on sampling noise, which swamps a group breakdown
+# even though it barely moves the totals. On these cells:
+#   change = age/sex mix + enrollment and education mix + within,
+# and the group terms below add exactly to that "within".
+PUMS_DETAIL_DIMS <- c("sex", "age", "enr", "edu")
+within_group_of <- function(keys) {
+  k <- do.call(rbind, strsplit(keys, "|", fixed = TRUE))   # sex, age, enr, edu
+  band <- ifelse(k[, 2] %in% c("16-19", "20-24"), "16-24", ifelse(k[, 2] %in% PRIME, paste0("25-54 ", k[, 4]), "55+"))
+  paste(k[, 1], band)
+}
+pums_within_contrib <- function(p0, p1, measure = c("lf", "emp")) {
+  measure <- match.arg(measure)
+  c0 <- cell_totals(p0, PUMS_DETAIL_DIMS); c1 <- cell_totals(p1, PUMS_DETAIL_DIMS)
+  keys <- union(c0$keys, c1$keys); grp <- within_group_of(keys)
+  vals <- sapply(1:81, function(j) {
+    g <- function(c, what) { v <- stats::setNames(numeric(length(keys)), keys); m <- c[[what]]; v[rownames(m)] <- m[, j]; v }
+    P0 <- g(c0, "pop"); P1 <- g(c1, "pop"); N0 <- g(c0, measure); N1 <- g(c1, measure)
+    w0 <- P0 / sum(P0); w1 <- P1 / sum(P1)
+    r0 <- ifelse(P0 > 0, N0 / P0, NA); r1 <- ifelse(P1 > 0, N1 / P1, NA)
+    r0[is.na(r0)] <- r1[is.na(r0)]; r1[is.na(r1)] <- r0[is.na(r1)]
+    tapply(100 * 0.5 * (w0 + w1) * (r1 - r0), grp, sum)
+  })
+  data.frame(group = rownames(vals), est = vals[, 1],
+             se = apply(vals, 1, function(x) sdr_se(x[1], x[-1])), row.names = NULL)
+}
+
+# Summary terms for the detail decomposition, with SDR SEs.
+pums_detail_terms <- function(p0, p1, measure = c("lf", "emp")) {
+  measure <- match.arg(measure)
+  cs <- list(AS = c("sex", "age"), D = PUMS_DETAIL_DIMS)
+  cc <- lapply(cs, function(d) list(cell_totals(p0, d), cell_totals(p1, d)))
+  v <- sapply(1:81, function(j) {
+    a <- shift_terms(cc$AS[[1]], cc$AS[[2]], j, measure); b <- shift_terms(cc$D[[1]], cc$D[[2]], j, measure)
+    c(change = a[["change"]], age_sex = a[["comp"]], enr_edu = b[["comp"]] - a[["comp"]], within = b[["beh"]])
+  })
+  data.frame(term = rownames(v), est = v[, 1], se = apply(v, 1, function(x) sdr_se(x[1], x[-1])), row.names = NULL)
 }

@@ -127,9 +127,16 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--s1);font-size:14.5px;
  <div class="card"><h4 id="pdt">Change decomposed</h4><div class="sub">Percentage points, with 90% margins of error. Nested order: age/sex, then nativity, enrollment, education.</div><div class="bars" id="pdec"></div><p class="note" id="pef"></p></div>
  <div class="card"><h4>Population shares</h4><div class="sub">Percent, ± 90% MOE</div><div class="scroll"><table class="gt" id="psh"></table></div></div>
 </div>
+<h3>Where the behavior gain comes from</h3>
+<p class="note" id="wsum"></p>
+<div class="two">
+ <div class="card"><h4 id="wt">Within-group behavior, by group</h4><div class="sub">Percentage points, with 90% margins of error. Groups add to the within-group total.</div><div class="bars" id="wb"></div></div>
+ <div class="card"><h4>Prime-age (25–54) by sex and education</h4><div class="sub" id="pst"></div><div class="scroll"><table class="gt" id="pse"></table></div></div>
+</div>
+<p class="note">This breakdown uses groups defined by sex, age, school enrollment (16–24) and education (25+), but not nativity. Adding nativity creates groups with only a handful of sample cases, whose rates swing by 50 points or more on sampling noise. That barely affects the totals above, but it would swamp a group-by-group breakdown. Because nativity isn't separated here, its effect is part of each group's behavior term, so this "within" differs from the one in the decomposition above. Each group's term is its rate change weighted by its average population share.</p>
 <h3>Rates by group</h3>
 <div class="scroll"><table class="gt" id="prt"></table></div>
-<p class="note">Civilian population 16+<span id="pninst"></span>. "East Africa–born" means born in Somalia, Ethiopia, Eritrea, Kenya or Sudan. Enrollment is attendance at any school or college in the past three months, ages 16–24. Education is the highest level completed, ages 25+. <span class="flag">†</span> = 90% MOE ≥ 4 pp. The decomposition adds dimensions in a fixed order, so the split between nativity and enrollment depends on that order. Because the area changes with each PUMA vintage, the 2006–10 vs. 2020–24 comparison is the cleanest.</p>
+<p class="note">Civilian population 16+<span id="pninst"></span>. "East Africa–born" means born in Somalia, Ethiopia, Eritrea, Kenya or Sudan. Enrollment is attendance at any school or college in the past three months, ages 16–24. Education is the highest level completed, ages 25+. <span class="flag">†</span> = 90% MOE ≥ 4 pp; * = the change is larger than its 90% MOE. The decomposition adds dimensions in a fixed order, so the split between nativity and enrollment depends on that order. Because the area changes with each PUMA vintage, the 2006–10 vs. 2020–24 comparison is the cleanest.</p>
 </section>
 
 <h2>How the national page maps onto one MSA</h2>
@@ -288,7 +295,22 @@ if(D.pums&&D.pums.windows){const P=D.pums,WN=Object.keys(P.windows),Z=1.645;docu
  document.getElementById('psh').innerHTML='<tr><th></th>'+WN.map(y=>`<th>${esc(P.windows[y].label)}</th>`).join('')+'</tr>'+Object.keys(SH).map(k=>`<tr><td>${SH[k]}</td>`+WN.map(y=>{const r=P.windows[y].shares.find(s=>s.group===k);return`<td>${r?pm(r.share,r.share_se):'—'}</td>`}).join('')+'</tr>').join('');
  const GR=[['total','Total (16+)'],['men','Men'],['women','Women'],['native','Native-born'],['foreignborn','Foreign-born'],['eafrica','East Africa–born'],['otherfb','Other foreign-born'],['y_enrolled','16–24, enrolled'],['y_not','16–24, not enrolled'],['prime','Ages 25–54'],['prime_native','25–54, native-born'],['prime_eafrica','25–54, East Africa–born'],['prime_lths','25–54, less than high school'],['prime_hs','25–54, high school'],['prime_somecol','25–54, some college/associate'],['prime_ba',"25–54, bachelor's+"]];
  function prt(){document.getElementById('prt').innerHTML='<thead><tr><th></th>'+WN.map(y=>`<th>${esc(P.windows[y].label)}</th><th>n</th>`).join('')+'</tr></thead><tbody>'+GR.map(([k,n])=>`<tr><td>${n}</td>`+WN.map(y=>{const r=P.windows[y].rates.find(g=>g.group===k);return r?`<td>${pm(r[pmv],r[pmv+'_se'])}</td><td style="color:var(--mute)">${r.n.toLocaleString()}</td>`:'<td>—</td><td></td>'}).join('')+'</tr>').join('')+'</tbody>'}
- pd();prt();seg('pm',v=>{pmv=v;pd();prt()});seg('pp',v=>{ppv=+v;pd()});}
+
+ const EDN={lths:'less than HS',hs:'high school',somecol:'some college/assoc.',ba:"bachelor's+"};
+ const gname=g=>{const [s,...r]=g.split(' ');const b=r.join(' ');const sx=s==='Male'?'Men':'Women';if(b.startsWith('25-54 '))return `${sx} 25–54, ${EDN[b.slice(6)]}`;return `${sx} ${b.replace('-','–')}`};
+ function wd(){const d=P.decomp[ppv];if(!d||!d['within_'+pmv])return;const W=d['within_'+pmv],T=d['detail_'+pmv];
+  const tg=k=>T.find(r=>r.term===k);document.getElementById('wsum').textContent=`On these groups, ${P.windows[d.from].label} → ${P.windows[d.to].label}: total ${sg(tg('change').est)}, age/sex mix ${sg(tg('age_sex').est)} ± ${(Z*tg('age_sex').se).toFixed(1)}, enrollment and education mix ${sg(tg('enr_edu').est)} ± ${(Z*tg('enr_edu').se).toFixed(1)}, within-group behavior ${sg(tg('within').est)} ± ${(Z*tg('within').se).toFixed(1)} pp.`;
+  document.getElementById('wt').textContent=`Within-group behavior by group, ${pmv==='lfpr'?'LFPR':'EPOP'}`;
+  const ord=['Male 16-24','Male 25-54 lths','Male 25-54 hs','Male 25-54 somecol','Male 25-54 ba','Male 55+','Female 16-24','Female 25-54 lths','Female 25-54 hs','Female 25-54 somecol','Female 25-54 ba','Female 55+'];
+  const rows=ord.map(g=>W.find(r=>r.group===g)).filter(Boolean);const mx=Math.max(.5,...rows.map(r=>Math.abs(r.est)+Z*r.se));
+  document.getElementById('wb').innerHTML=rows.map(r=>{const w=Math.abs(r.est)/mx*48,l=r.est<0?50-w:50,lo=50+(r.est-Z*r.se)/mx*48,hi=50+(r.est+Z*r.se)/mx*48;
+   return`<div class="br"><span>${gname(r.group)}</span><span class="tr"><span class="z" style="left:50%"></span><i style="left:${l}%;width:${Math.max(w,.4)}%;background:${r.group.startsWith('Male')?css('--s1'):css('--s2')}"></i><b style="position:absolute;top:7px;height:2px;left:${lo}%;width:${hi-lo}%;background:${css('--ink')}"></b></span><span class="n">${sg(r.est)}<br><small style="color:var(--mute)">±${(Z*r.se).toFixed(1)}</small></span></div>`}).join('');
+  const W0=P.windows[d.from].prime,W1=P.windows[d.to].prime,C=d.prime_change;if(!W0||!W1||!C)return;
+  document.getElementById('pst').textContent=`${pmv==='lfpr'?'LFPR':'EPOP'}, percent ± 90% MOE; share* = that education level's share of prime-age men or women in ${P.windows[d.to].label}`;
+  document.getElementById('pse').innerHTML=`<thead><tr><th></th><th>${esc(P.windows[d.from].label)}</th><th>${esc(P.windows[d.to].label)}</th><th>Change</th><th>Share*</th></tr></thead><tbody>`+['Male','Female'].map(s=>`<tr class="sec"><td colspan="5">${s==='Male'?'MEN':'WOMEN'}</td></tr>`+['lths','hs','somecol','ba'].map(e=>{const a=W0.find(r=>r.sex===s&&r.edu===e),b=W1.find(r=>r.sex===s&&r.edu===e),c=C.find(r=>r.sex===s&&r.edu===e);
+   return`<tr><td>${EDN[e]}</td><td>${pm(a[pmv],a[pmv+'_se'])}</td><td>${pm(b[pmv],b[pmv+'_se'])}</td><td>${sg(c[pmv])} ± ${(Z*c[pmv+'_se']).toFixed(1)}${Z*c[pmv+'_se']>=Math.abs(c[pmv])?'':' <b title="change exceeds its 90% MOE">*</b>'}</td><td>${pm(b.share,b.share_se)}</td></tr>`}).join('')).join('')+'</tbody>'}
+ wd();
+ pd();prt();seg('pm',v=>{pmv=v;pd();prt();wd()});seg('pp',v=>{ppv=+v;pd();wd()});}
 // ---------- swap table and sources ----------
 const SW=[['Monthly actual LFPR/EPOP','CPS, monthly, seasonally adjusted','ACS 1-year (annual) for the headline; LAUS labor force and employment ÷ ACS population 16+ for a monthly read','Monthly frequency; LAUS is model-based and its level differs from ACS'],
 ['Age/sex-adjusted series','CPS microdata cells, chained monthly','ACS B23001, 16 sex × age cells, chained annually (midpoint shift-share)','The 2020 step spans two years'],
